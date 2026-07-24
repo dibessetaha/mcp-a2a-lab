@@ -56,25 +56,48 @@ async def main() :
     tools = await mcp_client.get_tools()
     tools.append(delegate_to_translator)
     
+    print("Tools disponibles pour l'orchestrator:", [t.name for t in tools])
+
+    
     async with AsyncPostgresSaver.from_conn_string(DB_URI) as checkpointer : 
         await checkpointer.setup()
         
         
         agent = create_agent(
-            model = llm, 
+            model=llm,
             tools=tools,
             checkpointer=checkpointer,
-            system_prompt="Answer the user's question using the provded tools"
+            system_prompt=(
+                "You are an orchestrator. Use get_meteo for weather questions, "
+                "get_employer for questions about employees, and "
+                "delegate_to_translator whenever the user asks for a translation. "
+                "Never try to translate text yourself — always delegate it to the tool."
+            ),
         )
         
         
         config = {"configurable" : {"thread_id":"1"}}
-        resp = await agent.ainvoke(
-            input={"messages" : [{"role" : "user" , "content" : "Traduis en anglais : 'le chat est sur la table'"}]},
-            config=config,
-        )
         
-        print(resp["messages"][-1].content)
+        
+        
+        test_queries = [
+            "Quelle est la météo à Marseille ?",
+            "Qui est l'employé Taha et combien gagne-t-il ?",
+            "Traduis en anglais : 'le chat est sur la table'",
+        ]
+        
+        
+        for query in test_queries:
+            print(f"\n=== USER: {query} ===")
+            resp = await agent.ainvoke(
+                input={"messages": [{"role": "user", "content": query}]},
+                config=config,
+            )
+            for m in resp["messages"]:
+                for tc in getattr(m, "tool_calls", None) or []:
+                    print(f"  [orchestrator -> tool: {tc['name']}]")
+            print("ASSISTANT:", resp["messages"][-1].content)
+        
         
         
 if __name__ == "__main__":
